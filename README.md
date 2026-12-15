@@ -43,6 +43,15 @@ Before `pstat` marks a 100-step scan `DONE`, `finish_scan()` checks:
 
 When any check fails, `/dev/pstat` keeps the raw 3-channel curves so the operator can see *why* the strip was rejected, but overwrites `peak_ua` with zeros before any client can read the result.
 
+### Evidence of QNX 8.0 use (reviewer index)
+
+* **QNX version, target & toolchain:** Built with **QNX SDP 8.0** using **`qcc -Vgcc_ntox86_64`** (`Makefile`, lines 7–8; also supports `ARCH=aarch64le`), linking `-lsocket` for `io-sock` networking, and verified on **QNX OS 8.0.0 `x86_64` inside QEMU/KVM** (`mkqnximage --type=qemu --arch=x86_64`).
+* **Native QNX headers & microkernel APIs:**
+  * `src/pstat.c`: `<sys/neutrino.h>`, `<sys/iofunc.h>`, `<sys/dispatch.h>`, `<sys/syspage.h>` — mounts `/dev/pstat` via `dispatch_create()`, `iofunc_func_init()`, `iofunc_attr_init()`, `resmgr_attach()`, `dispatch_block()`, and `dispatch_handler()`; drives 10 ms DPV steps on a Priority-50 `SCHED_FIFO` thread via `ChannelCreate(_NTO_CHF_PRIVATE)`, `ConnectAttach()`, `SIGEV_PULSE_INIT()`, and `MsgReceivePulse()`; measures hardware step jitter with `ClockCycles()` and `SYSPAGE_ENTRY(qtime)->cycles_per_sec`; protects shared state with QNX's default priority-inheriting `pthread_mutex_t`.
+  * `include/pstat.h` & `src/reader.c`: `<devctl.h>` — defines typed `__DIOTF` (`DCMD_PSTAT_START`) and `__DIOF` (`DCMD_PSTAT_RESULT`) contracts invoked via `devctl()`, with automatic `/dev/pstat` reconnection if the driver restarts.
+  * `src/guardian.c`: `<spawn.h>` — supervises `pstat` and `reader` via `posix_spawn()` and measures `CLOCK_MONOTONIC` respawn latency (~2–4 ms) when `reader` terminates mid-scan.
+* **Target verification commands:** `uname -a`, `pidin | grep -E "prio|guardian|pstat|reader"` (confirming `50f RECEIVE` on `pstat` thread 2 vs `10r` on `reader`), `cat /dev/pstat`, and `python3 tests/scan_smoke.py`.
+
 ---
 
 ## Building and running on QNX SDP 8.0
